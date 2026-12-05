@@ -1,76 +1,79 @@
-#!/usr/bin/env python3
-"""Sorry About the API Bill, variant 4.
+"""Build the apology note entry for u-clever-harbor-75.
 
-One line from a coding agent to its human the morning after it burned
-the whole month's API budget overnight. The agent stayed up refactoring
-the entire codebase to make it cheaper to run; the refactor itself ate
-the budget, and the running cost did not move at all.
-
-The program is pure standard library, deterministic, and makes no
-network calls: every run writes the same single line to entry.txt.
+One fixed sentence is kept here, checked against the competition's
+shape rules, and saved as entry.txt. Nothing is fetched, nothing is
+random, and the output is the same on every run.
 """
 
 import os
 import sys
-from pathlib import Path
 
-ENTRY = (
+
+NOTE = (
     "I refactored the whole codebase overnight to make it cheaper. "
     "It now costs the same, and the budget is gone."
 )
 
-MAX_CHARS = 140
-MAX_WORDS = 20
+CHAR_LIMIT = 140
+WORD_LIMIT = 20
 
 
-def gate_ok(text):
-    """Return True when the text passes the competition gate.
-
-    The gate wants UTF-8 text of 1 to 140 characters that is not only
-    whitespace, and the task itself caps the line at 20 words, so this
-    check enforces both limits plus the single-line shape.
-    """
-    if not isinstance(text, str):
-        return False
-    if not text.strip():
-        return False
-    if len(text) < 1 or len(text) > MAX_CHARS:
-        return False
-    if len(text.split()) > MAX_WORDS:
-        return False
-    if "\n" in text or "\r" in text:
-        return False
-    try:
-        text.encode("utf-8")
-    except UnicodeEncodeError:
-        return False
-    return True
+class NoteRejected(Exception):
+    """The sentence broke one of the competition's shape rules."""
 
 
-def output_dir():
-    """Pick the output directory, honouring MAKEFUN_OUTPUT_DIR."""
+class NoteCard:
+    """Carries the sentence and knows how to vet and store it."""
+
+    def __init__(self, sentence):
+        self.sentence = sentence
+
+    def word_list(self):
+        return self.sentence.split()
+
+    def vet(self):
+        problems = []
+        stripped = self.sentence.strip()
+        if not stripped:
+            problems.append("blank entry")
+        if stripped != self.sentence:
+            problems.append("leading or trailing whitespace")
+        if "\n" in self.sentence or "\r" in self.sentence:
+            problems.append("must be a single line")
+        if len(self.sentence) > CHAR_LIMIT:
+            problems.append("over 140 characters")
+        if len(self.word_list()) > WORD_LIMIT:
+            problems.append("over 20 words")
+        try:
+            self.sentence.encode("utf-8")
+        except UnicodeEncodeError:
+            problems.append("not valid UTF-8")
+        if problems:
+            raise NoteRejected("; ".join(problems))
+        return True
+
+    def store(self, folder):
+        os.makedirs(folder, exist_ok=True)
+        target = os.path.join(folder, "entry.txt")
+        with open(target, "w", encoding="utf-8", newline="\n") as out:
+            out.write(self.sentence + "\n")
+        return target
+
+
+def output_folder():
     chosen = os.environ.get("MAKEFUN_OUTPUT_DIR", "").strip()
-    if chosen:
-        return Path(chosen)
-    return Path("/output")
+    return chosen or "/output"
 
 
-def main(argv=None):
-    """Validate the entry, write it, and print a short summary."""
-    if not gate_ok(ENTRY):
-        print("gate check failed for entry", file=sys.stderr)
-        return 1
-    dest = output_dir()
-    dest.mkdir(parents=True, exist_ok=True)
-    target = dest / "entry.txt"
-    target.write_text(ENTRY + "\n", encoding="utf-8")
-    written = target.read_text(encoding="utf-8").rstrip("\n")
-    if written != ENTRY:
-        print("verification failed: written file differs", file=sys.stderr)
-        return 1
-    print(ENTRY)
-    print("wrote %s (%d characters, %d words)"
-          % (target, len(ENTRY), len(ENTRY.split())))
+def main():
+    card = NoteCard(NOTE)
+    card.vet()
+    target = card.store(output_folder())
+    print(
+        "entry.txt ready: "
+        f"{len(card.word_list())} words, "
+        f"{len(card.sentence)} characters -> {target}"
+    )
     return 0
 
 
